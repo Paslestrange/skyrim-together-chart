@@ -1,0 +1,24 @@
+{{- if and .Values.serverConfig.password ( not .Values.serverConfig.announceServer ) }}
+{{- fail "serverConfig.password requires serverConfig.announceServer = true — password and announceServer are mutually exclusive" }}
+{{- end }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "skyrim-together.fullname" . }}-server-ini
+  labels:
+    {{- include "skyrim-together.labels" . | nindent 4 }}
+data:
+  STServer.ini: |
+    sServerName={{ .Values.serverConfig.serverName }}
+    uPort={{ .Values.serverConfig.gamePort }}
+    uMaxPlayerCount={{ .Values.serverConfig.maxPlayers }}
+    bAnnounceServer={{ .Values.serverConfig.announceServer }}
+    bPremiumMode={{ .Values.serverConfig.premiumMode }}
+    bEnableModCheck={{ .Values.modPolicy.enableModCheck }}
+    bAllowSKSE={{ .Values.modPolicy.allowSKSE }}
+    bAllowMO2={{ .Values.modPolicy.allowMO2 }}
+    sLoadOrderPath={{ .Values.modPolicy.loadorderPath }}
+    # Password/admin password come from values.serverConfig so the ConfigMap
+    # is consistent when password is set (chart guard requires announceServer=true).
+    sPassword={{ .Values.serverConfig.password }}
+    sAdminPassword={{ .Values.serverConfig.adminPassword | default "" }}

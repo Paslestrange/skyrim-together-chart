@@ -1,0 +1,83 @@
+replicaCount: 1
+
+image:
+  repository: tiltedphoques/st-reborn-server
+  tag: latest
+  pullPolicy: IfNotPresent
+
+nameOverride: ""
+fullnameOverride: ""
+
+# Single game port used by both the server container and the Service.
+# The Service nodePort values (30578/30579) are NodePort mappings of this port.
+port: 10578
+
+service:
+  type: NodePort
+  nodePort: 30578
+  tcpNodePort: 30579
+
+resources:
+  requests:
+    cpu: "1"
+    memory: "4Gi"
+  limits:
+    cpu: "4"
+    memory: "12Gi"
+
+persistence:
+  enabled: true
+  # PVC via StatefulSet volumeClaimTemplates — persistent across pod restarts.
+  # The server writes runtime data to /st-server; we bind that to the PVC.
+  accessMode: ReadWriteOnce
+  size: 2Gi
+  containerPath: /server
+
+# STServer.ini configuration (renders to a ConfigMap mounted into the server)
+# Official flat keys — bAnnounceServer + sPassword are mutually exclusive.
+serverConfig:
+  serverName: "Local Skyrim Together Server"
+  gamePort: 10578
+  maxPlayers: 8
+  password: ""
+  adminPassword: ""       # admin rights when joining with this password; empty disables admin
+  announceServer: false   # false: hidden from public server list (REQUIRED if password is set)
+  premiumMode: true       # 60 tickrate
+
+containerSecurityContext:
+  runAsNonRoot: false
+  privileged: false
+
+# Health probe settings
+livenessProbe:
+  enabled: true
+  initialDelaySeconds: 120
+  periodSeconds: 30
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+readinessProbe:
+  enabled: true
+  initialDelaySeconds: 60
+  periodSeconds: 15
+  timeoutSeconds: 5
+  failureThreshold: 3
+
+startupProbe:
+  enabled: true
+  initialDelaySeconds: 30
+  periodSeconds: 10
+  timeoutSeconds: 5
+  failureThreshold: 12
+
+# Grace period for pod termination (seconds) — allows players to disconnect cleanly
+terminationGracePeriodSeconds: 60
+
+nodeSelector: {}
+tolerations: []
+
+modPolicy:
+  enableModCheck: false    # bEnableModCheck
+  allowSKSE: true         # bAllowSKSE
+  allowMO2: true          # bAllowMO2
+  loadorderPath: loadorder.txt

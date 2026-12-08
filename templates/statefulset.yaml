@@ -1,0 +1,145 @@
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: {{ include "skyrim-together.fullname" . }}
+  labels:
+    {{- include "skyrim-together.labels" . | nindent 4 }}
+    app.kubernetes.io/component: server
+spec:
+  # The server image supports only ONE server instance (single-port, single-party).
+  # Multiple replicas would each run their own server on the same port — conflict.
+  serviceName: {{ include "skyrim-together.fullname" . }}
+  replicas: {{ .Values.replicaCount }}
+  selector:
+    matchLabels:
+      {{- include "skyrim-together.selector-labels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "skyrim-together.selector-labels" . | nindent 8 }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/configmap.yaml") . | sha256sum }}
+        {{- if .Values.serverConfig.password }}
+        checksum/secret: {{ include (print $.Template.BasePath "/secret.yaml") . | sha256sum }}
+        {{- end }}
+    spec:
+      terminationGracePeriodSeconds: {{ .Values.terminationGracePeriodSeconds }}
+      containers:
+        - name: {{ include "skyrim-together.name" . }}
+          image: "{{ .Values.image.repository }}:{{ .Values.image.tag }}"
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          ports:
+            - name: game-udp
+              containerPort: {{ .Values.port }}
+              protocol: UDP
+            - name: game-tcp
+              containerPort: {{ .Values.port }}
+              protocol: TCP
+          volumeMounts:
+            - name: config
+              mountPath: {{ .Values.persistence.containerPath }}/config
+              readOnly: true
+            # Mount the server's actual runtime data dir to the persistent volume.
+            # The server writes logs/config to /st-server — we bind that to the PVC.
+            # NOTE: The server binary reads config from /st-server/config/, not /server/config/.
+            # The ConfigMap mount at /server/config/ is effectively ignored by the server.
+            - name: server-data
+              mountPath: {{ .Values.persistence.containerPath }}/st-server
+            - name: server-logs
+              mountPath: /st-server/logs
+            - name: server-config-overlay
+              mountPath: /st-server/config
+              readOnly: true
+            {{- if .Values.serverConfig.password }}
+            - name: password
+              mountPath: {{ .Values.persistence.containerPath }}/password
+              readOnly: true
+            {{- end }}
+          resources:
+            requests:
+              cpu: {{ .Values.resources.requests.cpu }}
+              memory: {{ .Values.resources.requests.memory }}
+            limits:
+              cpu: {{ .Values.resources.limits.cpu }}
+              memory: {{ .Values.resources.limits.memory }}
+          securityContext:
+            {{- toYaml .Values.containerSecurityContext | nindent 12 }}
+          {{- if .Values.startupProbe.enabled }}
+          startupProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - "timeout 2 sh -c 'exec 3<>/dev/tcp/127.0.0.1/{{ .Values.port }}' && echo ok || echo fail"
+            initialDelaySeconds: {{ .Values.startupProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.startupProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.startupProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.startupProbe.failureThreshold }}
+          {{- end }}
+          {{- if .Values.livenessProbe.enabled }}
+          livenessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - "timeout 2 sh -c 'exec 3<>/dev/tcp/127.0.0.1/{{ .Values.port }}' && echo ok || echo fail"
+            initialDelaySeconds: {{ .Values.livenessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.livenessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.livenessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.livenessProbe.failureThreshold }}
+          {{- end }}
+          {{- if .Values.readinessProbe.enabled }}
+          readinessProbe:
+            exec:
+              command:
+                - /bin/sh
+                - -c
+                - "timeout 2 sh -c 'exec 3<>/dev/tcp/127.0.0.1/{{ .Values.port }}' && echo ok || echo fail"
+            initialDelaySeconds: {{ .Values.readinessProbe.initialDelaySeconds }}
+            periodSeconds: {{ .Values.readinessProbe.periodSeconds }}
+            timeoutSeconds: {{ .Values.readinessProbe.timeoutSeconds }}
+            failureThreshold: {{ .Values.readinessProbe.failureThreshold }}
+          {{- end }}
+          lifecycle:
+            preStop:
+              exec:
+                command:
+                  - /bin/sh
+                  - -c
+                  - "echo 'Sending server shutdown notice...' && sleep 5"
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "skyrim-together.fullname" . }}-server-ini
+        {{- if .Values.serverConfig.password }}
+        - name: password
+          secret:
+            secretName: {{ include "skyrim-together.fullname" . }}-server-password
+        {{- end }}
+        # Mount config to /st-server/config/ so the server actually reads it.
+        # The server binary reads config from /st-server/config/, not /server/config/.
+        - name: server-config-overlay
+          configMap:
+            name: {{ include "skyrim-together.fullname" . }}-server-ini
+        # Mount server logs to persistent volume so runtime data persists.
+        # Use claimTemplate to reference the server-data PVC directly.
+        - name: server-logs
+          persistentVolumeClaim:
+            claimName: server-data-{{ include "skyrim-together.fullname" . }}-0
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+  volumeClaimTemplates:
+    - metadata:
+        name: server-data
+      spec:
+        accessModes:
+          - {{ .Values.persistence.accessMode | default "ReadWriteOnce" }}
+        resources:
+          requests:
+            storage: {{ .Values.persistence.size | default "2Gi" }}

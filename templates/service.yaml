@@ -1,0 +1,29 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "skyrim-together.fullname" . }}
+  labels:
+    {{- include "skyrim-together.labels" . | nindent 4 }}
+spec:
+  type: {{ .Values.service.type }}
+  ports:
+    - name: game-udp
+      protocol: UDP
+      port: {{ .Values.port }}
+      targetPort: game-udp
+      {{- if eq .Values.service.type "NodePort" }}
+      nodePort: {{ .Values.service.nodePort }}
+      {{- else }}
+      nodePort: {{ add .Values.port 10000 }}
+      {{- end }}
+    - name: game-tcp
+      protocol: TCP
+      port: {{ .Values.port }}
+      targetPort: game-tcp
+      {{- if eq .Values.service.type "NodePort" }}
+      nodePort: {{ .Values.service.tcpNodePort }}
+      {{- else }}
+      nodePort: {{ add .Values.port 10001 }}
+      {{- end }}
+  selector:
+    {{- include "skyrim-together.selector-labels" . | nindent 4 }}
